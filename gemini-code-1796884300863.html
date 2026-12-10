@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AttendX Pro Terminal — Mesin Absensi Apps Script</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; color: #0f172a; }
+        .font-mono-num { font-family: 'JetBrains Mono', monospace; }
+        #qr-reader video { border-radius: 1rem !important; object-fit: cover !important; }
+        #qr-reader__dashboard_section_csr span, #qr-reader__dashboard_section_swaplink { display: none !important; }
+        @keyframes pulseScan { 0%, 100% { opacity: 0.4; transform: scale(0.98); } 50% { opacity: 1; transform: scale(1); } }
+        .scan-ring { animation: pulseScan 2s infinite ease-in-out; }
+        @media print {
+            body * { visibility: hidden; }
+            #printable-area, #printable-area *, #printable-id-card, #printable-id-card * { visibility: visible; }
+            #printable-area {
+                position: absolute; left: 0; top: 0; width: 100%;
+                background: white !important; padding: 16px !important; box-shadow: none !important;
+            }
+            #printable-id-card {
+                position: fixed; left: 50%; top: 40px; transform: translateX(-50%);
+                width: 340px; background: white !important; border: 2px solid #0f172a !important;
+            }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-indigo-600 selection:text-white">
+
+    <!-- ===================================================================== -->
+    <!-- GERBANG LOGIN TERPADU (ADMIN HRD / OPERATOR KIOSK POS SATPAM)         -->
+    <!-- ===================================================================== -->
+    <div id="login-screen" class="fixed inset-0 z-50 bg-slate-950 flex items-center justify-center p-4">
+        <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200">
+            <div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-6 text-white text-center space-y-2">
+                <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/40">
+                    <i data-lucide="scan-barcode" class="w-7 h-7 text-white"></i>
+                </div>
+                <h1 class="text-xl font-extrabold tracking-tight">AttendX Pro <span class="text-indigo-400">Terminal</span></h1>
+                <p class="text-xs text-slate-300">Sistem Absensi Digital Terintegrasi Google Sheets & Gmail</p>
+            </div>
+
+            <form onsubmit="handleLoginSubmit(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Username Akun</label>
+                    <div class="relative">
+                        <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="login-username" required autocomplete="username" placeholder="Username..." class="w-full pl-10 pr-4 py-3 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Password</label>
+                    <div class="relative">
+                        <i data-lucide="key-round" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="password" id="login-password" required autocomplete="current-password" placeholder="••••••••" class="w-full pl-10 pr-4 py-3 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600">
+                    </div>
+                </div>
+
+                <p id="login-error-msg" class="hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 p-2.5 rounded-xl text-center"></p>
+
+                <button type="submit" id="btn-login-submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition-all">
+                    <i data-lucide="log-in" class="w-4 h-4"></i>
+                    <span>Masuk ke Sistem</span>
+                </button>
+
+                <div class="pt-3 border-t border-slate-100 text-center space-y-2">
+                    <p class="text-[11px] text-slate-400 font-medium">Akses Cepat Default:</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="fillDemoLogin('admin', 'admin123')" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-xs font-bold border border-slate-200 transition-all">
+                            Admin HRD (admin)
+                        </button>
+                        <button type="button" onclick="fillDemoLogin('satpam', 'pos123')" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-xs font-bold border border-slate-200 transition-all">
+                            Pos Kiosk (satpam)
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TOP BAR TERMINAL UTAMA                                                -->
+    <!-- ===================================================================== -->
+    <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-40 shadow-lg no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0">
+                    <i data-lucide="scan-barcode" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-extrabold tracking-tight">AttendX Pro <span class="text-indigo-400">Cloud</span></h1>
+                        <span id="db-connection-badge" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> GOOGLE SHEETS AKTIF
+                        </span>
+                    </div>
+                    <p id="header-company-subtitle" class="text-xs text-slate-400 font-medium">Memuat perusahaan...</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="switchTab('terminal')" id="nav-terminal" class="nav-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-md flex items-center gap-2 transition-all">
+                    <i data-lucide="monitor-check" class="w-4 h-4"></i>
+                    <span>Terminal Scan</span>
+                </button>
+
+                <button onclick="requestAdminTab('rekap')" id="nav-rekap" class="nav-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-2 transition-all">
+                    <i data-lucide="lock" id="lock-icon-rekap" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>Rekap 1 Tahun</span>
+                    <span id="badge-today-count" class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-indigo-500 text-white">0</span>
+                </button>
+
+                <button onclick="requestAdminTab('karyawan')" id="nav-karyawan" class="nav-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-2 transition-all">
+                    <i data-lucide="lock" id="lock-icon-karyawan" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span class="hidden md:inline">Karyawan & Kartu</span>
+                    <span class="md:hidden">Kartu ID</span>
+                </button>
+
+                <button onclick="requestAdminTab('pengaturan')" id="nav-pengaturan" class="nav-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-2 transition-all">
+                    <i data-lucide="lock" id="lock-icon-pengaturan" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span class="hidden md:inline">Admin & Akun</span>
+                    <span class="md:hidden">Admin</span>
+                </button>
+
+                <div class="flex items-center gap-1.5 pl-2 border-l border-slate-700">
+                    <span id="active-user-badge" class="hidden xl:inline-block text-[11px] font-bold text-slate-300 px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700">
+                        User: -
+                    </span>
+                    <button onclick="lockOrSwitchAccount()" id="btn-kiosk-lock" class="px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 flex items-center gap-1.5 transition-all" title="Kunci ke Mode Operator Kiosk">
+                        <i data-lucide="shield" class="w-4 h-4"></i>
+                        <span class="hidden lg:inline">Mode Kiosk</span>
+                    </button>
+                    <button onclick="logoutSession()" class="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 transition-all" title="Keluar / Logout">
+                        <i data-lucide="log-out" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="toggleFullScreen()" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all" title="Layar Penuh">
+                        <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
+
+        <!-- ===================================================================== -->
+        <!-- TAB 1: TERMINAL POS SATPAM / KIOSK ABSENSI UTAMA                      -->
+        <!-- ===================================================================== -->
+        <section id="tab-terminal" class="space-y-5">
+            <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-700/80 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <div class="lg:col-span-5 flex flex-col justify-center border-b lg:border-b-0 lg:border-r border-slate-700/80 pb-4 lg:pb-0 lg:pr-6">
+                    <div class="flex items-center gap-2 text-indigo-300 text-xs font-bold uppercase tracking-wider mb-1">
+                        <i data-lucide="clock" class="w-4 h-4"></i>
+                        <span id="terminal-date-display">Memuat tanggal...</span>
+                    </div>
+                    <div id="terminal-clock-display" class="font-mono-num text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+                        00:00:00
+                    </div>
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <span id="auto-active-shift-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            <i data-lucide="radio" class="w-3.5 h-3.5"></i> Deteksi Shift Otomatis
+                        </span>
+                        <button onclick="toggleSoundEffect()" id="btn-sound-toggle" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-700/80 hover:bg-slate-700 text-slate-200 transition-colors">
+                            <i data-lucide="volume-2" class="w-3.5 h-3.5 text-emerald-400"></i> Beep: ON
+                        </button>
+                    </div>
+                </div>
+                <div id="terminal-shift-cards" class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <!-- KOLOM KIRI: Pemindai Kamera & Scanner USB -->
+                <div class="lg:col-span-7 bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div>
+                            <h2 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="qr-code" class="w-5 h-5 text-indigo-600"></i>
+                                Pemindai Kartu Karyawan
+                            </h2>
+                            <p class="text-xs text-slate-500">Mendukung kamera QR/Barcode kontinu & Scanner Gun USB otomatis</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button id="btn-start-camera" onclick="startCameraScanner()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md flex items-center gap-2 transition-all">
+                                <i data-lucide="camera" class="w-4 h-4"></i> Aktifkan Kamera
+                            </button>
+                            <button id="btn-stop-camera" onclick="stopCameraScanner()" class="hidden px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-all">
+                                <i data-lucide="camera-off" class="w-4 h-4"></i> Matikan Kamera
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Mode Shift Absensi</label>
+                            <select id="scan-shift-override" class="w-full px-3 py-2 text-xs sm:text-sm font-bold bg-white border border-slate-300 rounded-xl text-slate-800">
+                                <option value="AUTO">Otomatis (Sesuai Shift Karyawan)</option>
+                                <option value="TIME_AUTO">Otomatis (Sesuai Jam Sekarang)</option>
+                                <option value="S1">Tukar Shift: Shift 1 (Pagi)</option>
+                                <option value="S2">Tukar Shift: Shift 2 (Siang)</option>
+                                <option value="S3">Tukar Shift: Shift 3 (Malam)</option>
+                                <option value="S4">Tukar Shift: Shift 4 (Reguler)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Tanggal Pencatatan</label>
+                            <div class="flex items-center gap-1.5">
+                                <input type="date" id="scan-date-input" class="w-full px-3 py-2 text-xs sm:text-sm font-mono-num font-bold bg-white border border-slate-300 rounded-xl text-slate-800">
+                                <button type="button" onclick="resetScanDateToToday()" class="px-3 py-2 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl shrink-0">
+                                    Hari Ini
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="relative rounded-2xl overflow-hidden bg-slate-900 border-2 border-slate-800 min-h-[260px] flex flex-col items-center justify-center">
+                        <div id="qr-reader" class="w-full"></div>
+                        <div id="camera-placeholder" class="p-8 text-center space-y-3">
+                            <div class="w-16 h-16 mx-auto rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center scan-ring">
+                                <i data-lucide="scan-line" class="w-8 h-8 text-indigo-400"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm font-bold text-white">Kamera Kiosk Siap Diaktifkan</p>
+                                <p class="text-xs text-slate-400 max-w-sm mx-auto mt-1">Klik <span class="text-indigo-400 font-semibold">"Aktifkan Kamera"</span> atau langsung tembakkan USB Barcode Scanner pada kolom input di bawah.</p>
+                            </div>
+                        </div>
+
+                        <div id="scan-cooldown-overlay" class="hidden absolute inset-0 bg-emerald-950/95 backdrop-blur-sm flex flex-col items-center justify-center text-white p-6 text-center z-10">
+                            <div class="w-16 h-16 rounded-full bg-emerald-500 flex items-center justify-center mb-3 shadow-lg">
+                                <i data-lucide="check" class="w-9 h-9 text-white"></i>
+                            </div>
+                            <p id="cooldown-emp-name" class="text-xl font-extrabold">-</p>
+                            <p id="cooldown-status-text" class="text-sm text-emerald-300 font-semibold mt-1">-</p>
+                            <p class="text-xs text-slate-300 mt-3">Siap memindai berikutnya dalam <span id="cooldown-seconds" class="font-mono-num font-bold text-amber-300">2</span> detik...</p>
+                        </div>
+                    </div>
+
+                    <form onsubmit="handleManualNipSubmit(event)" class="space-y-2">
+                        <label for="manual-nip-input" class="block text-xs font-bold text-slate-700 flex items-center justify-between">
+                            <span>Input USB Barcode Scanner / NIP Manual:</span>
+                            <span class="text-[11px] text-emerald-600 font-semibold">Auto-Focus Aktif</span>
+                        </label>
+                        <div class="flex flex-col sm:flex-row gap-2.5">
+                            <div class="relative flex-grow">
+                                <i data-lucide="barcode" class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="manual-nip-input" autocomplete="off" placeholder="Scan Barcode atau ketik NIP (cth: EMP-001)..." class="w-full pl-11 pr-4 py-3.5 text-base font-mono-num font-bold bg-slate-50 border-2 border-slate-300 focus:border-indigo-600 focus:bg-white rounded-2xl focus:outline-none transition-all">
+                            </div>
+                            <button type="submit" id="btn-submit-scan" class="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm sm:text-base shadow-lg flex items-center justify-center gap-2 transition-all shrink-0">
+                                <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                                <span>Catat Absen</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="pt-3 border-t border-slate-100">
+                        <p class="text-[11px] font-bold uppercase text-slate-400 mb-2">Simulasi Tap Kartu Cepat:</p>
+                        <div id="quick-scan-buttons" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+
+                <!-- KOLOM KANAN: Status Scan Terakhir & Log -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-sm">
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Status Pemindaian Terakhir</span>
+                            <span id="last-scan-type-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600">Menunggu Scan</span>
+                        </div>
+
+                        <div id="last-scan-empty" class="py-8 text-center space-y-2">
+                            <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                                <i data-lucide="user-check" class="w-7 h-7"></i>
+                            </div>
+                            <p class="text-sm font-bold text-slate-700">Belum Ada Aktivitas Scan</p>
+                            <p class="text-xs text-slate-400">Hasil absensi masuk/pulang tersimpan otomatis ke Google Sheets.</p>
+                        </div>
+
+                        <div id="last-scan-detail" class="hidden space-y-4">
+                            <div class="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                                <div id="last-scan-avatar" class="w-14 h-14 rounded-2xl bg-indigo-600 text-white font-extrabold text-xl flex items-center justify-center shrink-0">BS</div>
+                                <div class="min-w-0 flex-grow">
+                                    <div class="flex items-center gap-2">
+                                        <span id="last-scan-nip" class="font-mono-num text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">-</span>
+                                        <span id="last-scan-shift-pill" class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800">-</span>
+                                    </div>
+                                    <h3 id="last-scan-name" class="text-lg font-extrabold text-slate-900 truncate mt-1">-</h3>
+                                    <p id="last-scan-role" class="text-xs text-slate-500 truncate">-</p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2.5 text-center">
+                                <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                                    <p class="text-[10px] font-bold uppercase text-slate-400">Tanggal</p>
+                                    <p id="last-scan-date" class="font-mono-num text-xs font-bold text-slate-800 mt-0.5">-</p>
+                                </div>
+                                <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                                    <p class="text-[10px] font-bold uppercase text-slate-400">Jam Tercatat</p>
+                                    <p id="last-scan-time" class="font-mono-num text-sm font-extrabold text-indigo-700 mt-0.5">-</p>
+                                </div>
+                                <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+                                    <p class="text-[10px] font-bold uppercase text-slate-400">Status</p>
+                                    <p id="last-scan-status" class="text-xs font-extrabold text-emerald-600 mt-0.5">-</p>
+                                </div>
+                            </div>
+
+                            <button id="btn-send-individual-gmail" onclick="sendLastScanToGmail()" class="w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all">
+                                <i data-lucide="mail" class="w-4 h-4"></i>
+                                <span>Kirim Bukti Otomatis ke Gmail Karyawan</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                                <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+                                Aktivitas Terbaru (Cloud)
+                            </h3>
+                            <button onclick="requestAdminTab('rekap')" class="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1">
+                                Rekap Lengkap <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <div id="mini-recent-logs" class="space-y-2 max-h-[260px] overflow-y-auto pr-1"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- TAB 2: REKAP 1 TAHUN, KOREKSI JAM & KIRIM EMAIL HRD OTOMATIS          -->
+        <!-- ===================================================================== -->
+        <section id="tab-rekap" class="hidden space-y-5">
+            <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">ADMIN HRD TERVERIFIKASI</span>
+                        <a id="link-open-spreadsheet" href="#" target="_blank" class="hidden text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1">
+                            <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka Google Sheets
+                        </a>
+                    </div>
+                    <h2 class="text-xl font-extrabold text-slate-900 mt-1">Rekapitulasi Absensi Terpadu (1 Tahun & 4 Shift)</h2>
+                    <p class="text-xs text-slate-500">Kirim laporan tabel HTML langsung ke Gmail HRD atau edit/koreksi data absensi karyawan.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="refreshServerData()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5">
+                        <i data-lucide="refresh-cw" class="w-4 h-4 text-indigo-600"></i> Sinkronkan
+                    </button>
+                    <button id="btn-send-hrd-gmail" onclick="sendRecapToHrdGmail()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-xs sm:text-sm shadow-lg flex items-center gap-2 transition-all">
+                        <i data-lucide="send" class="w-4 h-4"></i> Kirim Rekap Otomatis ke Gmail HRD
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm space-y-4 no-print">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[11px] font-extrabold uppercase text-slate-500 mr-1">Periode:</span>
+                        <button type="button" onclick="applyDatePreset('full_year')" id="preset-full_year" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white">1 Tahun Penuh</button>
+                        <button type="button" onclick="applyDatePreset('this_month')" id="preset-this_month" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Bulan Ini</button>
+                        <button type="button" onclick="applyDatePreset('this_week')" id="preset-this_week" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">7 Hari</button>
+                        <button type="button" onclick="applyDatePreset('today')" id="preset-today" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Hari Ini</button>
+                        <button type="button" onclick="applyDatePreset('all')" id="preset-all" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Semua</button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="filter-year" onchange="handleYearMonthQuickFilter()" class="px-3 py-1.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"></select>
+                        <select id="filter-month" onchange="handleYearMonthQuickFilter()" class="px-3 py-1.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                            <option value="ALL">Januari - Desember</option>
+                            <option value="01">Januari</option><option value="02">Februari</option><option value="03">Maret</option>
+                            <option value="04">April</option><option value="05">Mei</option><option value="06">Juni</option>
+                            <option value="07">Juli</option><option value="08">Agustus</option><option value="09">September</option>
+                            <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Dari Tanggal</label>
+                        <input type="date" id="filter-date-from" onchange="onCustomDateRangeChange()" class="w-full px-3 py-2 text-xs font-mono-num font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sampai Tanggal</label>
+                        <input type="date" id="filter-date-to" onchange="onCustomDateRangeChange()" class="w-full px-3 py-2 text-xs font-mono-num font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Shift Kerja</label>
+                        <select id="filter-shift" onchange="renderAttendanceTable()" class="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                            <option value="ALL">Semua Shift (1 - 4)</option>
+                            <option value="S1">Shift 1 (Pagi)</option>
+                            <option value="S2">Shift 2 (Siang)</option>
+                            <option value="S3">Shift 3 (Malam)</option>
+                            <option value="S4">Shift 4 (Reguler)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Status</label>
+                        <select id="filter-status" onchange="renderAttendanceTable()" class="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                            <option value="ALL">Semua Status</option>
+                            <option value="Tepat Waktu">Tepat Waktu</option>
+                            <option value="Terlambat">Terlambat</option>
+                            <option value="Belum Pulang">Belum Absen Pulang</option>
+                        </select>
+                    </div>
+                    <div class="flex items-end gap-1.5">
+                        <button onclick="copyRecapTableForExcel()" class="flex-1 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs rounded-xl">Salin</button>
+                        <button onclick="exportToCSV()" class="flex-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl">CSV</button>
+                        <button onclick="window.print()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl" title="Cetak"><i data-lucide="printer" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="recap-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 no-print"></div>
+
+            <div id="printable-area" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="p-5 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h3 id="recap-table-company-title" class="text-base font-extrabold tracking-wide">LAPORAN REKAPITULASI ABSENSI</h3>
+                        <p id="recap-table-subtitle" class="text-xs text-slate-300 mt-0.5">-</p>
+                    </div>
+                    <div class="text-left sm:text-right text-xs text-slate-400">
+                        <p>Database Cloud Google Sheets</p>
+                        <p id="recap-print-timestamp" class="font-mono-num text-slate-200"></p>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-600">
+                                <th class="py-3.5 px-4 text-center w-12">No</th>
+                                <th class="py-3.5 px-4">Tanggal</th>
+                                <th class="py-3.5 px-4">NIP</th>
+                                <th class="py-3.5 px-4">Nama Karyawan</th>
+                                <th class="py-3.5 px-4">Shift</th>
+                                <th class="py-3.5 px-4 text-center">Masuk</th>
+                                <th class="py-3.5 px-4 text-center">Pulang</th>
+                                <th class="py-3.5 px-4 text-center">Durasi</th>
+                                <th class="py-3.5 px-4">Status</th>
+                                <th class="py-3.5 px-4 text-center no-print">Aksi HRD</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- TAB 3: DATA KARYAWAN, EDIT & CETAK KARTU ID BARCODE + QR              -->
+        <!-- ===================================================================== -->
+        <section id="tab-karyawan" class="hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div class="lg:col-span-4 bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between mb-1">
+                        <h2 id="emp-form-title" class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="user-plus" class="w-5 h-5 text-indigo-600"></i>
+                            <span>Tambah Karyawan</span>
+                        </h2>
+                        <button type="button" id="btn-cancel-edit-emp" onclick="resetEmployeeForm()" class="hidden text-xs font-bold text-rose-600 hover:underline">Batal Edit</button>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-4">Tersimpan langsung ke Google Sheets & membuat Barcode + QR.</p>
+
+                    <form onsubmit="handleSaveEmployee(event)" class="space-y-3.5">
+                        <input type="hidden" id="emp-is-edit" value="false">
+                        <input type="hidden" id="emp-original-nip" value="">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">NIP / ID Barcode *</label>
+                            <input type="text" id="emp-nip" required placeholder="EMP-005" class="w-full px-3.5 py-2.5 text-sm font-mono-num font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap *</label>
+                            <input type="text" id="emp-name" required placeholder="Nama Lengkap" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Jabatan *</label>
+                                <input type="text" id="emp-role" required placeholder="Staff / Operator" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Departemen *</label>
+                                <input type="text" id="emp-dept" required placeholder="Produksi" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Shift Default *</label>
+                            <select id="emp-shift" class="w-full px-3.5 py-2.5 text-sm font-bold bg-slate-50 border border-slate-300 rounded-xl"></select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Alamat Gmail Karyawan *</label>
+                            <input type="email" id="emp-email" required placeholder="karyawan@gmail.com" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl">
+                        </div>
+                        <button type="submit" id="btn-save-emp" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-all">
+                            <i data-lucide="save" class="w-4 h-4"></i> <span>Simpan Data Karyawan</span>
+                        </button>
+                    </form>
+                </div>
+
+                <div class="lg:col-span-8 space-y-4">
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-base font-extrabold text-slate-900">Daftar Kartu ID Digital Karyawan</h3>
+                            <p class="text-xs text-slate-500">Klik tombol Edit untuk mengubah data atau Cetak Kartu untuk ID Card.</p>
+                        </div>
+                        <span id="employee-total-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">0 Karyawan</span>
+                    </div>
+                    <div id="employee-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- TAB 4: PENGATURAN 4 SHIFT, MANAJEMEN AKUN LOGIN & BACKUP SHEETS       -->
+        <!-- ===================================================================== -->
+        <section id="tab-pengaturan" class="hidden space-y-6">
+            <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-6 rounded-3xl shadow-xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">GOOGLE SHEETS CLOUD SYNC</span>
+                    <h2 class="text-xl font-extrabold mt-2">Backup & Restore Database</h2>
+                    <p class="text-xs sm:text-sm text-slate-300 mt-1">Ekspor seluruh data Google Sheets ke file cadangan <code class="text-amber-300">.json</code> atau pulihkan data.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button onclick="exportFullDatabaseJSON()" class="px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-lg flex items-center gap-2">
+                        <i data-lucide="download" class="w-4 h-4"></i> Backup (.JSON)
+                    </button>
+                    <label class="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm border border-white/20 cursor-pointer flex items-center gap-2">
+                        <i data-lucide="upload" class="w-4 h-4"></i> Restore (.JSON)
+                        <input type="file" accept=".json" onchange="importFullDatabaseJSON(event)" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>
+                            Manajemen Akun Login (Admin HRD & Operator Kiosk)
+                        </h3>
+                        <p class="text-xs text-slate-500">Klik <strong>Edit</strong> pada tabel akun untuk mengubah nama, role, atau password.</p>
+                    </div>
+                    <button type="button" id="btn-cancel-edit-user" onclick="resetUserForm()" class="hidden text-xs font-bold text-rose-600 hover:underline">Batal Edit Akun</button>
+                </div>
+
+                <form onsubmit="handleSaveUserAccount(event)" class="grid grid-cols-1 sm:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                    <input type="hidden" id="usr-is-edit" value="false">
+                    <input type="text" id="usr-username" required placeholder="Username" class="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl">
+                    <input type="text" id="usr-password" required placeholder="Password" class="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl">
+                    <input type="text" id="usr-name" required placeholder="Nama Lengkap" class="px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                    <select id="usr-role" class="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl">
+                        <option value="OPERATOR">OPERATOR (Hanya Kiosk)</option>
+                        <option value="ADMIN">ADMIN (Akses Penuh HRD)</option>
+                    </select>
+                    <button type="submit" id="btn-save-user" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">Simpan Akun</button>
+                </form>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 uppercase font-extrabold">
+                                <th class="py-2.5 px-3">Username</th>
+                                <th class="py-2.5 px-3">Nama Lengkap</th>
+                                <th class="py-2.5 px-3">Role Akses</th>
+                                <th class="py-2.5 px-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <form onsubmit="saveSettingsForm(event)" class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2">
+                        <i data-lucide="sliders" class="w-5 h-5 text-indigo-600"></i>
+                        Identitas Perusahaan & Gmail Tujuan Rekap HRD
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Perusahaan / Instansi</label>
+                            <input type="text" id="set-company-name" required class="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Alamat Gmail HRD Penerima Laporan</label>
+                            <input type="email" id="set-hrd-email" required class="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-4 border-t border-slate-100">
+                    <h3 class="text-base font-extrabold text-slate-900 mb-1 flex items-center gap-2">
+                        <i data-lucide="clock-4" class="w-5 h-5 text-indigo-600"></i>
+                        Konfigurasi Jadwal 4 Shift Kerja
+                    </h3>
+                    <p class="text-xs text-slate-500 mb-4">Shift 3 mendukung absen pulang lintas tengah malam secara otomatis.</p>
+                    <div id="settings-shifts-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                </div>
+
+                <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <button type="button" onclick="generateOneYearSimulationData()" class="w-full sm:w-auto px-4 py-2.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl border border-indigo-200">
+                        + Generate Simulasi 1 Tahun ke Sheets
+                    </button>
+                    <button type="submit" id="btn-save-settings" class="w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-2xl shadow-lg flex items-center justify-center gap-2">
+                        <i data-lucide="save" class="w-4 h-4"></i> <span>Simpan Pengaturan</span>
+                    </button>
+                </div>
+            </form>
+        </section>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL LOGIN ADMIN SAAT OPERATOR MENCOBA BUKA MENU HRD                 -->
+    <!-- ===================================================================== -->
+    <div id="admin-elevate-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="text-center space-y-1">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
+                    <i data-lucide="lock-keyhole" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-base font-extrabold text-slate-900">Verifikasi Akun Admin HRD</h3>
+                <p class="text-xs text-slate-500">Terminal dalam Mode Kiosk. Masukkan akun <strong>ADMIN</strong> untuk membuka menu HRD.</p>
+            </div>
+            <form onsubmit="handleElevateAdminLogin(event)" class="space-y-3">
+                <input type="text" id="elevate-username" required placeholder="Username Admin (cth: admin)" class="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl">
+                <input type="password" id="elevate-password" required placeholder="Password Admin" class="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl">
+                <p id="elevate-error-msg" class="hidden text-xs font-bold text-rose-600 text-center"></p>
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <button type="button" onclick="closeElevateModal()" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">Batal</button>
+                    <button type="submit" class="py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs">Buka Akses HRD</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL EDIT / KOREKSI DATA ABSENSI (HRD)                               -->
+    <!-- ===================================================================== -->
+    <div id="edit-att-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <h3 class="text-base font-extrabold text-slate-900">Edit & Koreksi Data Absensi</h3>
+            <p id="edit-att-subtitle" class="text-xs font-semibold text-indigo-600">-</p>
+            <form onsubmit="handleSaveEditedAttendance(event)" class="space-y-3">
+                <input type="hidden" id="edit-att-id">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Absensi *</label>
+                        <input type="date" id="edit-att-date" required class="w-full px-3 py-2 text-xs font-mono-num font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Shift Kerja *</label>
+                        <select id="edit-att-shift" class="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"></select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Jam Masuk (HH:MM:SS) *</label>
+                        <input type="text" id="edit-att-in" required placeholder="07:00:00" class="w-full px-3 py-2 text-sm font-mono-num font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Jam Pulang (HH:MM:SS)</label>
+                        <input type="text" id="edit-att-out" placeholder="15:00:00 (opsional)" class="w-full px-3 py-2 text-sm font-mono-num font-bold bg-slate-50 border border-slate-300 rounded-xl">
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeEditAttModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">Batal</button>
+                    <button type="submit" id="btn-save-edit-att" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs">Simpan Koreksi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL CETAK KARTU ID CARD KARYAWAN                                    -->
+    <!-- ===================================================================== -->
+    <div id="print-card-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between no-print">
+                <h3 class="text-sm font-extrabold text-slate-900">Pratinjau Cetak ID Card</h3>
+                <button onclick="closePrintCardModal()" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div id="printable-id-card" class="rounded-2xl border-2 border-slate-900 overflow-hidden bg-white text-center shadow-md">
+                <div class="bg-slate-900 text-white p-4">
+                    <p id="card-print-company" class="text-[10px] font-bold uppercase tracking-widest text-indigo-300">PERUSAHAAN</p>
+                    <p class="text-xs font-extrabold mt-0.5">KARTU IDENTITAS KARYAWAN</p>
+                </div>
+                <div class="p-5 space-y-3">
+                    <div id="card-print-qrcode" class="w-28 h-28 mx-auto p-2 border border-slate-200 rounded-xl flex items-center justify-center"></div>
+                    <div>
+                        <h4 id="card-print-name" class="text-lg font-extrabold text-slate-900">-</h4>
+                        <p id="card-print-role" class="text-xs font-semibold text-slate-500">-</p>
+                        <span id="card-print-shift" class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">-</span>
+                    </div>
+                    <div class="pt-2 border-t border-slate-100 flex justify-center">
+                        <svg id="card-print-barcode"></svg>
+                    </div>
+                </div>
+            </div>
+            <button onclick="window.print()" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 no-print">
+                <i data-lucide="printer" class="w-4 h-4"></i> Cetak Kartu Sekarang
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL KONFIRMASI KUSTOM -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <h3 id="confirm-modal-title" class="text-lg font-extrabold text-slate-900">Konfirmasi</h3>
+            <p id="confirm-modal-desc" class="text-xs sm:text-sm text-slate-600"></p>
+            <div class="flex justify-end gap-2.5 pt-2">
+                <button onclick="closeConfirmModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">Batal</button>
+                <button id="confirm-modal-yes-btn" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs">Ya, Lanjutkan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+    <script>
+        const isGasEnvironment = (typeof google !== 'undefined' && google.script && google.script.run);
+
+        function callGas(funcName, ...args) {
+            return new Promise((resolve, reject) => {
+                if (isGasEnvironment) {
+                    google.script.run
+                        .withSuccessHandler(resolve)
+                        .withFailureHandler(reject)[funcName](...args);
+                } else {
+                    resolve(localFallbackHandler(funcName, ...args));
+                }
+            });
+        }
+
+        let currentUser = null;
+        let settings = {
+            companyName: 'PT Maju Nusantara Sejahtera',
+            hrdEmail: 'hrd.personalia@gmail.com',
+            spreadsheetUrl: '',
+            shifts: {
+                S1: { code: 'S1', name: 'Shift 1 (Pagi)', start: '07:00', end: '15:00', tolerance: 10, color: 'blue' },
+                S2: { code: 'S2', name: 'Shift 2 (Siang)', start: '15:00', end: '23:00', tolerance: 10, color: 'amber' },
+                S3: { code: 'S3', name: 'Shift 3 (Malam)', start: '23:00', end: '07:00', tolerance: 10, color: 'purple' },
+                S4: { code: 'S4', name: 'Shift 4 (Reguler)', start: '08:00', end: '17:00', tolerance: 15, color: 'emerald' }
+            }
+        };
+        let employees = [];
+        let attendanceRecords = [];
+        let systemUsers = [];
+
+        let html5QrCode = null;
+        let isCameraRunning = false;
+        let isScanCooldown = false;
+        let soundEnabled = true;
+        let pendingAdminTab = null;
+        let lastScanRecord = null;
+        let confirmCallback = null;
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            lucide.createIcons();
+            document.getElementById('scan-date-input').value = getTodayISO();
+            initYearFilterOptions();
+            applyDatePreset('full_year', false);
+
+            updateClock();
+            setInterval(updateClock, 1000);
+
+            await refreshServerData(true);
+
+            const savedSession = sessionStorage.getItem('attendx_session_user');
+            if (savedSession) {
+                try {
+                    currentUser = JSON.parse(savedSession);
+                    applySessionUI();
+                } catch (e) {}
+            }
+        });
+
+        function renderAllViews() {
+            applySettingsToUI();
+            renderTerminalShiftCards();
+            renderEmployeeShiftOptions();
+            renderQuickScanButtons();
+            renderEmployeeCards();
+            renderAttendanceTable();
+            renderMiniRecentLogs();
+            renderUsersTable();
+            updateTodayBadge();
+        }
+
+        async function refreshServerData(silent = false) {
+            try {
+                const res = await callGas('getInitialData');
+                if (res) {
+                    settings = res.settings || settings;
+                    employees = res.employees || [];
+                    attendanceRecords = res.attendanceRecords || [];
+                    systemUsers = res.users || [];
+                    renderAllViews();
+                    if (!silent) showToast('Sinkronisasi Google Sheets berhasil.', 'success');
+                }
+            } catch (err) {
+                showToast('Gagal terhubung ke Google Sheets: ' + err.message, 'error');
+            }
+        }
+
+        function fillDemoLogin(u, p) {
+            document.getElementById('login-username').value = u;
+            document.getElementById('login-password').value = p;
+        }
+
+        async function handleLoginSubmit(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btn-login-submit');
+            const errEl = document.getElementById('login-error-msg');
+            const username = document.getElementById('login-username').value.trim();
+            const password = document.getElementById('login-password').value.trim();
+
+            btn.disabled = true;
+            btn.innerHTML = `<span>Memverifikasi...</span>`;
+            errEl.classList.add('hidden');
+
+            try {
+                const res = await callGas('loginUser', username, password);
+                if (res && res.success) {
+                    currentUser = res.user;
+                    sessionStorage.setItem('attendx_session_user', JSON.stringify(currentUser));
+                    applySessionUI();
+                    showToast(`Selamat datang, ${currentUser.name} (${currentUser.role})`, 'success');
+                } else {
+                    errEl.textContent = (res && res.message) || 'Login gagal.';
+                    errEl.classList.remove('hidden');
+                    playBeepSound('error');
+                }
+            } catch (err) {
+                errEl.textContent = 'Kesalahan server: ' + err.message;
+                errEl.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="log-in" class="w-4 h-4"></i><span>Masuk ke Sistem</span>`;
+                lucide.createIcons();
+            }
+        }
+
+        function applySessionUI() {
+            if (!currentUser) {
+                document.getElementById('login-screen').classList.remove('hidden');
+                return;
+            }
+            document.getElementById('login-screen').classList.add('hidden');
+            const isAdmin = currentUser.role === 'ADMIN';
+
+            document.getElementById('active-user-badge').textContent = `${currentUser.name} (${currentUser.role})`;
+            ['rekap', 'karyawan', 'pengaturan'].forEach(name => {
+                const icon = document.getElementById(`lock-icon-${name}`);
+                if (icon) {
+                    icon.setAttribute('data-lucide', isAdmin ? 'unlock' : 'lock');
+                    icon.className = isAdmin ? 'w-3.5 h-3.5 text-emerald-400' : 'w-3.5 h-3.5 text-amber-400';
+                }
+            });
+
+            const kioskBtn = document.getElementById('btn-kiosk-lock');
+            if (isAdmin) {
+                kioskBtn.innerHTML = `<i data-lucide="shield" class="w-4 h-4"></i><span class="hidden lg:inline">Kunci Kiosk</span>`;
+            } else {
+                kioskBtn.innerHTML = `<i data-lucide="lock" class="w-4 h-4"></i><span class="hidden lg:inline">Mode Kiosk</span>`;
+                switchTab('terminal');
+            }
+            lucide.createIcons();
+            focusScannerInput();
+        }
+
+        function requestAdminTab(tabName) {
+            if (currentUser && currentUser.role === 'ADMIN') {
+                switchTab(tabName);
+                return;
+            }
+            pendingAdminTab = tabName;
+            document.getElementById('elevate-username').value = '';
+            document.getElementById('elevate-password').value = '';
+            document.getElementById('elevate-error-msg').classList.add('hidden');
+            document.getElementById('admin-elevate-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('elevate-username').focus(), 100);
+        }
+
+        function closeElevateModal() {
+            document.getElementById('admin-elevate-modal').classList.add('hidden');
+            pendingAdminTab = null;
+        }
+
+        async function handleElevateAdminLogin(e) {
+            e.preventDefault();
+            const u = document.getElementById('elevate-username').value.trim();
+            const p = document.getElementById('elevate-password').value.trim();
+            const errEl = document.getElementById('elevate-error-msg');
+
+            try {
+                const res = await callGas('loginUser', u, p);
+                if (res && res.success && res.user.role === 'ADMIN') {
+                    currentUser = res.user;
+                    sessionStorage.setItem('attendx_session_user', JSON.stringify(currentUser));
+                    const target = pendingAdminTab || 'rekap';
+                    closeElevateModal();
+                    applySessionUI();
+                    switchTab(target);
+                    showToast('Akses Admin HRD berhasil dibuka.', 'success');
+                } else {
+                    errEl.textContent = 'Hanya akun ADMIN yang dapat membuka menu ini!';
+                    errEl.classList.remove('hidden');
+                    playBeepSound('error');
+                }
+            } catch (err) {
+                errEl.textContent = 'Gagal verifikasi: ' + err.message;
+                errEl.classList.remove('hidden
